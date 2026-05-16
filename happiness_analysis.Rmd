@@ -1,0 +1,665 @@
+---
+title: 'STAT 501: World Happiness Report 2024'
+author:
+- Akash Pramod Yalla
+- Chetan Kodand Reddy Madadi
+- Sanjiv Kumaran
+- Suyash Maniyar
+- Utsav Dhanuka
+date: "`r Sys.Date()`"
+output:
+  pdf_document:
+    toc: true
+    toc_depth: '3'
+  html_document:
+    theme: flatly
+    highlight: tango
+    toc: true
+    toc_float:
+      collapsed: false
+      smooth_scroll: true
+    toc_depth: 3
+    number_sections: true
+    code_folding: show
+    df_print: paged
+subtitle: Methods of Applied Statistics — Spring 2026
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(
+  echo       = TRUE,
+  warning    = FALSE,
+  message    = FALSE,
+  fig.width  = 9,
+  fig.height = 5.5,
+  fig.align  = "center",
+  comment    = "#>"
+)
+```
+
+------------------------------------------------------------------------
+
+# Setup & Data Loading
+
+## Install / Load Packages
+
+```{r packages}
+# Uncomment first time to install
+# install.packages(c("tidyverse", "car", "multcomp", "kableExtra", "scales"))
+
+library(tidyverse)    # data wrangling + ggplot2
+library(car)          # Levene's test, ncvTest, durbinWatsonTest, qqPlot
+library(multcomp)     # Tukey HSD compact letter display
+library(kableExtra)   # styled tables
+library(scales)       # axis formatting
+select <- dplyr::select
+filter <- dplyr::filter
+
+```
+
+## Load & Clean Data
+
+> **Source:** [World Happiness Report 2024 on Kaggle](https://www.kaggle.com/datasets/jainaru/world-happiness-report-2024-yearly-updated) — 143 countries, 9 variables.\
+> Download the CSV and place it in the same folder as this `.Rmd` file.
+
+```{r load-data}
+df <- read.csv("dataset.csv", stringsAsFactors = FALSE)
+
+# Show real column names so we can map them correctly
+cat("Raw column names:\n"); print(colnames(df))
+
+# Normalise all names to lowercase.with.dots
+colnames(df) <- colnames(df) |>
+  tolower() |>
+  (\(x) gsub("\\s+", ".", x))()
+
+# Rename to short working names — any_of() silently skips missing variants
+df <- df |>
+  rename(
+    any_of(c(Country    = "country.name",    Country    = "country")),
+    any_of(c(Region     = "regional.indicator", Region  = "region")),
+    any_of(c(Happiness  = "life.ladder",     Happiness  = "happiness.score",
+             Happiness  = "score")),
+    any_of(c(LogGDP     = "log.gdp.per.capita",
+             LogGDP     = "economy.(gdp.per.capita)",
+             LogGDP     = "gdp.per.capita")),
+    any_of(c(SocialSupp = "social.support",  SocialSupp = "family")),
+    any_of(c(LifeExp    = "healthy.life.expectancy.at.birth",
+             LifeExp    = "health.(life.expectancy)",
+             LifeExp    = "healthy.life.expectancy")),
+    any_of(c(Freedom    = "freedom.to.make.life.choices", Freedom = "freedom")),
+    any_of(c(Generosity = "generosity")),
+    any_of(c(Corruption = "perceptions.of.corruption",
+             Corruption = "trust.(government.corruption)"))
+  )
+
+cat("\nColumns after rename:\n"); print(colnames(df))
+
+# ── Region lookup (WHR 2024 official regional classification) ─────────────────
+region_map <- tribble(
+  ~Country,                               ~Region,
+  "Finland","Western Europe","Denmark","Western Europe","Iceland","Western Europe",
+  "Sweden","Western Europe","Netherlands","Western Europe","Norway","Western Europe",
+  "Luxembourg","Western Europe","Switzerland","Western Europe","Austria","Western Europe",
+  "Belgium","Western Europe","Ireland","Western Europe","Czechia","Western Europe",
+  "United Kingdom","Western Europe","Germany","Western Europe","France","Western Europe",
+  "Spain","Western Europe","Portugal","Western Europe","Italy","Western Europe",
+  "Slovenia","Western Europe","Kosovo","Western Europe","Malta","Western Europe",
+  "Slovakia","Western Europe","Cyprus","Western Europe","Poland","Central and Eastern Europe",
+  "Lithuania","Central and Eastern Europe","Hungary","Central and Eastern Europe",
+  "Serbia","Central and Eastern Europe","Romania","Central and Eastern Europe",
+  "Croatia","Central and Eastern Europe","Estonia","Central and Eastern Europe",
+  "Latvia","Central and Eastern Europe","Belarus","Central and Eastern Europe",
+  "Montenegro","Central and Eastern Europe","Moldova","Central and Eastern Europe",
+  "Bulgaria","Central and Eastern Europe","North Macedonia","Central and Eastern Europe",
+  "Albania","Central and Eastern Europe","Bosnia and Herzegovina","Central and Eastern Europe",
+  "Ukraine","Central and Eastern Europe","Russia","Commonwealth of Independent States",
+  "Kazakhstan","Commonwealth of Independent States","Kyrgyzstan","Commonwealth of Independent States",
+  "Tajikistan","Commonwealth of Independent States","Armenia","Commonwealth of Independent States",
+  "Georgia","Commonwealth of Independent States","Azerbaijan","Commonwealth of Independent States",
+  "Turkmenistan","Commonwealth of Independent States","Uzbekistan","Commonwealth of Independent States",
+  "United States","North America and ANZ","Canada","North America and ANZ",
+  "Australia","North America and ANZ","New Zealand","North America and ANZ",
+  "Israel","Middle East and North Africa","United Arab Emirates","Middle East and North Africa",
+  "Saudi Arabia","Middle East and North Africa","Kuwait","Middle East and North Africa",
+  "Bahrain","Middle East and North Africa","Libya","Middle East and North Africa",
+  "Turkey","Middle East and North Africa","Jordan","Middle East and North Africa",
+  "Morocco","Middle East and North Africa","Algeria","Middle East and North Africa",
+  "Iran","Middle East and North Africa","Iraq","Middle East and North Africa",
+  "Egypt","Middle East and North Africa","Tunisia","Middle East and North Africa",
+  "Lebanon","Middle East and North Africa","Palestinian Territories","Middle East and North Africa",
+  "Yemen","Middle East and North Africa",
+  "Singapore","Southeast Asia","Thailand","Southeast Asia","Philippines","Southeast Asia",
+  "Vietnam","Southeast Asia","Indonesia","Southeast Asia","Malaysia","Southeast Asia",
+  "Myanmar","Southeast Asia","Cambodia","Southeast Asia","Laos","Southeast Asia",
+  "Taiwan Province of China","East Asia","Japan","East Asia","South Korea","East Asia",
+  "Mongolia","East Asia","Hong Kong S.A.R. of China","East Asia","China","East Asia",
+  "India","South Asia","Nepal","South Asia","Bangladesh","South Asia",
+  "Pakistan","South Asia","Sri Lanka","South Asia","Afghanistan","South Asia",
+  "Myanmar","South Asia",
+  "Costa Rica","Latin America and Caribbean","Mexico","Latin America and Caribbean",
+  "Chile","Latin America and Caribbean","Panama","Latin America and Caribbean",
+  "Brazil","Latin America and Caribbean","Argentina","Latin America and Caribbean",
+  "Uruguay","Latin America and Caribbean","Colombia","Latin America and Caribbean",
+  "El Salvador","Latin America and Caribbean","Nicaragua","Latin America and Caribbean",
+  "Ecuador","Latin America and Caribbean","Bolivia","Latin America and Caribbean",
+  "Paraguay","Latin America and Caribbean","Peru","Latin America and Caribbean",
+  "Venezuela","Latin America and Caribbean","Honduras","Latin America and Caribbean",
+  "Guatemala","Latin America and Caribbean","Jamaica","Latin America and Caribbean",
+  "Dominican Republic","Latin America and Caribbean","Trinidad and Tobago","Latin America and Caribbean",
+  "Haiti","Latin America and Caribbean","Cuba","Latin America and Caribbean",
+  "Mauritius","Sub-Saharan Africa","South Africa","Sub-Saharan Africa",
+  "Nigeria","Sub-Saharan Africa","Ghana","Sub-Saharan Africa","Kenya","Sub-Saharan Africa",
+  "Cameroon","Sub-Saharan Africa","Senegal","Sub-Saharan Africa","Ethiopia","Sub-Saharan Africa",
+  "Uganda","Sub-Saharan Africa","Tanzania","Sub-Saharan Africa","Mali","Sub-Saharan Africa",
+  "Zambia","Sub-Saharan Africa","Malawi","Sub-Saharan Africa","Mozambique","Sub-Saharan Africa",
+  "Zimbabwe","Sub-Saharan Africa","Rwanda","Sub-Saharan Africa","Botswana","Sub-Saharan Africa",
+  "Namibia","Sub-Saharan Africa","Niger","Sub-Saharan Africa","Burkina Faso","Sub-Saharan Africa",
+  "Chad","Sub-Saharan Africa","Guinea","Sub-Saharan Africa","Ivory Coast","Sub-Saharan Africa",
+  "Benin","Sub-Saharan Africa","Congo (Brazzaville)","Sub-Saharan Africa",
+  "Congo (Kinshasa)","Sub-Saharan Africa","Madagascar","Sub-Saharan Africa",
+  "Sierra Leone","Sub-Saharan Africa","Liberia","Sub-Saharan Africa",
+  "Togo","Sub-Saharan Africa","Gabon","Sub-Saharan Africa","Comoros","Sub-Saharan Africa",
+  "Mauritania","Sub-Saharan Africa","Eswatini, Kingdom of","Sub-Saharan Africa",
+  "Lesotho","Sub-Saharan Africa","Somalia","Sub-Saharan Africa","South Sudan","Sub-Saharan Africa",
+  "Swaziland","Sub-Saharan Africa","Angola","Sub-Saharan Africa"
+)
+
+# Keep only the most recent year per country, then join region
+df <- df |>
+  group_by(Country) |>
+  filter(year == max(year)) |>
+  ungroup() |>
+  left_join(region_map, by = "Country")
+
+# Drop rows with missing values in key variables
+df_clean <- df |> filter(!is.na(Happiness), !is.na(LogGDP), !is.na(Region))
+
+cat("\nCountries:", nrow(df_clean), "| Regions:", n_distinct(df_clean$Region))
+cat("\nCountries with no region assigned (excluded):",
+    sum(is.na(df$Region)), "\n")
+```
+
+## Dataset Overview
+
+```{r overview}
+df_clean %>%
+  select(Country, Region, Happiness, LogGDP, SocialSupp, LifeExp, Freedom, Generosity, Corruption) %>%
+  head(10) %>%
+  kbl(caption = "First 10 rows of the cleaned dataset", digits = 3) %>%
+  kable_styling(bootstrap_options = c("striped","hover","condensed"), full_width = FALSE)
+```
+
+```{r summary-table}
+df_clean %>%
+  select(Happiness, LogGDP, SocialSupp, LifeExp, Freedom, Generosity, Corruption) %>%
+  summary() %>%
+  kbl(caption = "Descriptive Statistics — All Numeric Variables") %>%
+  kable_styling(bootstrap_options = c("striped","hover","condensed"))
+```
+
+------------------------------------------------------------------------
+
+# Analysis 1: Simple Linear Regression {.tabset}
+
+**Research question:** Does log GDP per capita predict national happiness score?
+
+## Descriptive Statistics & Correlation
+
+```{r slr-desc}
+slr_df <- df_clean %>% filter(!is.na(LogGDP))
+bind_rows(
+  slr_df %>% summarise(Variable="Happiness", N=n(), Mean=mean(Happiness), SD=sd(Happiness), Min=min(Happiness), Max=max(Happiness)),
+  slr_df %>% summarise(Variable="Log GDP",   N=n(), Mean=mean(LogGDP),    SD=sd(LogGDP),    Min=min(LogGDP),    Max=max(LogGDP))
+) %>%
+  kbl(digits = 4, caption = "Descriptive Statistics") %>%
+  kable_styling(bootstrap_options = c("striped","hover","condensed"), full_width = FALSE)
+
+r_val <- cor(slr_df$Happiness, slr_df$LogGDP)
+r_test <- cor.test(slr_df$Happiness, slr_df$LogGDP)
+cat(sprintf("Pearson r = %.4f  (t = %.4f, df = %d, p = %.2e)",
+            r_val, r_test$statistic, r_test$parameter, r_test$p.value))
+```
+
+## Scatterplot
+
+```{r slr-scatter, fig.height=5}
+ggplot(slr_df, aes(x = LogGDP, y = Happiness)) +
+  geom_point(aes(color = Region), size = 2.5, alpha = 0.8) +
+  geom_smooth(method = "lm", se = TRUE, color = "firebrick",
+              linewidth = 1.1, fill = "salmon", alpha = 0.2) +
+  labs(
+    title    = "Happiness Score vs. Log GDP per Capita",
+    subtitle = sprintf("Pearson r = %.4f  |  n = %d countries", r_val, nrow(slr_df)),
+    x        = "Log GDP per Capita",
+    y        = "Happiness Score (Life Ladder)",
+    color    = "Region"
+  ) +
+  theme_minimal(base_size = 12) +
+  theme(legend.position = "bottom",
+        legend.text = element_text(size = 7),
+        plot.title = element_text(face = "bold")) +
+  guides(color = guide_legend(nrow = 3))
+```
+
+## Model Summary
+
+```{r slr-model}
+slr_model <- lm(Happiness ~ LogGDP, data = slr_df)
+summary(slr_model)
+```
+
+```{r slr-coefs}
+slr_sum <- summary(slr_model)
+tibble(
+  Term      = c("Intercept (b0)", "LogGDP (b1)"),
+  Estimate  = coef(slr_model),
+  `Std. Error` = slr_sum$coefficients[, 2],
+  `t value` = slr_sum$coefficients[, 3],
+  `p value` = slr_sum$coefficients[, 4]
+) %>%
+  kbl(digits = 4, caption = "Regression Coefficients") %>%
+  kable_styling(bootstrap_options = c("striped","hover","condensed"), full_width = FALSE)
+
+cat(sprintf(
+  "R² = %.4f  |  Adjusted R² = %.4f  |  F(%d, %d) = %.4f  |  p = %.2e",
+  slr_sum$r.squared, slr_sum$adj.r.squared,
+  slr_sum$fstatistic[2], slr_sum$fstatistic[3],
+  slr_sum$fstatistic[1],
+  pf(slr_sum$fstatistic[1], slr_sum$fstatistic[2],
+     slr_sum$fstatistic[3], lower.tail = FALSE)
+))
+```
+
+## Assumption Checks
+
+```{r slr-assumptions, fig.height=7}
+par(mfrow = c(2, 2))
+plot(slr_model, main = "")
+par(mfrow = c(1, 1))
+```
+
+```{r slr-tests}
+sw   <- shapiro.test(residuals(slr_model))
+bp   <- ncvTest(slr_model)
+dw   <- durbinWatsonTest(slr_model)
+
+tibble(
+  Test        = c("Shapiro-Wilk (Normality of Residuals)",
+                  "Breusch-Pagan (Constant Variance)",
+                  "Durbin-Watson (Independence)"),
+  Statistic   = c(round(sw$statistic, 4), round(bp$ChiSquare, 4), round(dw$dw, 4)),
+  `p-value`   = c(round(sw$p.value, 4), round(bp$p, 4), round(dw$p, 4)),
+  Result      = c(
+    ifelse(sw$p.value > 0.05, "✅ Normal",         "⚠️ Non-normal"),
+    ifelse(bp$p       > 0.05, "✅ Homoscedastic",  "⚠️ Heteroscedastic"),
+    ifelse(dw$p       > 0.05, "✅ No autocorrelation","⚠️ Autocorrelation")
+  )
+) %>%
+  kbl(caption = "SLR Assumption Tests") %>%
+  kable_styling(bootstrap_options = c("striped","hover","condensed"), full_width = FALSE)
+```
+
+------------------------------------------------------------------------
+
+# Analysis 2: One-Way ANOVA {.tabset}
+
+**Research question:** Does mean happiness differ significantly across the 10 world regions?
+
+$$H_0: \mu_1 = \mu_2 = \cdots = \mu_{10} \qquad H_1: \text{at least one mean differs} \qquad \alpha = 0.05$$
+
+## Descriptive Statistics
+
+```{r anova-desc}
+anova_df <- df_clean %>%
+  filter(!is.na(Region)) %>%
+  mutate(Region = factor(Region))
+
+anova_df %>%
+  group_by(Region) %>%
+  summarise(n = n(), Mean = mean(Happiness), SD = sd(Happiness),
+            Median = median(Happiness), Min = min(Happiness), Max = max(Happiness)) %>%
+  arrange(desc(Mean)) %>%
+  kbl(digits = 3, caption = "Happiness Descriptive Statistics by Region") %>%
+  kable_styling(bootstrap_options = c("striped","hover","condensed"), full_width = FALSE) %>%
+  column_spec(3, bold = TRUE, color = "white",
+              background = spec_color(c(7,6,5,4,3,2,1,1,1,1), palette = "RdYlGn", end = 0.85))
+```
+
+## Boxplot
+
+```{r anova-boxplot, fig.height=6}
+region_order <- anova_df %>%
+  group_by(Region) %>%
+  summarise(med = median(Happiness)) %>%
+  arrange(med) %>%
+  pull(Region)
+
+anova_df %>%
+  mutate(Region = factor(Region, levels = region_order)) %>%
+  ggplot(aes(x = Region, y = Happiness, fill = Region)) +
+  geom_boxplot(outlier.shape = 21, outlier.size = 2, alpha = 0.85, width = 0.6) +
+  stat_summary(fun = mean, geom = "point", shape = 18, size = 3.5, color = "black") +
+  coord_flip() +
+  scale_fill_brewer(palette = "RdYlGn", direction = 1) +
+  labs(
+    title    = "Happiness Score by World Region",
+    subtitle = "Ordered by median = group mean",
+    x        = NULL, y = "Happiness Score (Life Ladder)"
+  ) +
+  theme_minimal(base_size = 12) +
+  theme(legend.position = "none", plot.title = element_text(face = "bold"))
+```
+
+## Assumption Checks
+
+```{r anova-assumptions}
+# Shapiro-Wilk per region
+sw_by_region <- anova_df %>%
+  group_by(Region) %>%
+  summarise(
+    n       = n(),
+    W       = round(shapiro.test(Happiness)$statistic, 4),
+    p.value = round(shapiro.test(Happiness)$p.value,   4),
+    Normal  = ifelse(shapiro.test(Happiness)$p.value > 0.05, "✅", "⚠️")
+  )
+
+sw_by_region %>%
+  kbl(caption = "Shapiro-Wilk Normality Test by Region") %>%
+  kable_styling(bootstrap_options = c("striped","hover","condensed"), full_width = FALSE)
+
+# Levene's test
+lev <- leveneTest(Happiness ~ Region, data = anova_df)
+cat(sprintf("Levene's Test:  F = %.4f,  p = %.4f  %s",
+            lev$`F value`[1], lev$`Pr(>F)`[1],
+            ifelse(lev$`Pr(>F)`[1] > 0.05, "✅ Equal variances", "⚠️ Unequal variances")))
+```
+
+## ANOVA Table
+
+```{r anova-table}
+anova_model <- aov(Happiness ~ Region, data = anova_df)
+summary(anova_model)
+```
+
+## Tukey HSD Post-Hoc
+
+```{r tukey, fig.height=8}
+anova_pval <- summary(anova_model)[[1]][["Pr(>F)"]][1]
+
+if (anova_pval < 0.05) {
+  tukey_res <- TukeyHSD(anova_model)
+
+  # Show significant pairs in a table
+  tukey_df <- as.data.frame(tukey_res$Region) %>%
+    rownames_to_column("Comparison") %>%
+    rename(Difference = diff, Lower = lwr, Upper = upr, `p adj` = `p adj`) %>%
+    filter(`p adj` < 0.05) %>%
+    arrange(`p adj`)
+
+  tukey_df %>%
+    kbl(digits = 4, caption = sprintf("Tukey HSD: Significant Pairs (α = 0.05) — %d of 45", nrow(tukey_df))) %>%
+    kable_styling(bootstrap_options = c("striped","hover","condensed")) %>%
+    row_spec(which(tukey_df$`p adj` < 0.001), bold = TRUE, color = "darkred")
+
+  # Plot
+  par(mar = c(4, 13, 2, 1))
+  plot(tukey_res, las = 1, cex.axis = 0.65)
+  par(mar = c(5, 4, 4, 2))
+} else {
+  cat("ANOVA not significant — no post-hoc test performed.")
+}
+```
+
+------------------------------------------------------------------------
+
+# Analysis 3: CI for Global Mean Happiness {.tabset}
+
+**Research question:** What is the mean happiness score across all countries?
+
+$$H_0: \mu = \mu_0 \qquad \text{95\% Confidence Interval for } \mu$$
+
+## Descriptive Statistics & CI
+
+```{r ci-calc}
+h  <- df_clean$Happiness
+n  <- length(h)
+mu <- mean(h)
+s  <- sd(h)
+se <- s / sqrt(n)
+t_crit <- qt(0.975, df = n - 1)
+ci_lo  <- mu - t_crit * se
+ci_hi  <- mu + t_crit * se
+
+tibble(
+  Statistic = c("n", "Mean (x̄)", "SD (s)", "SE (s/√n)", "t* (df = n−1)", "CI Lower", "CI Upper"),
+  Value     = c(n, mu, s, se, t_crit, ci_lo, ci_hi)
+) %>%
+  kbl(digits = 4, caption = "95% Confidence Interval for Global Mean Happiness") %>%
+  kable_styling(bootstrap_options = c("striped","hover","condensed"), full_width = FALSE) %>%
+  row_spec(c(6, 7), bold = TRUE, color = "white", background = "#2196F3")
+```
+
+```{r ci-ttest}
+# Cross-check
+t.test(df_clean$Happiness, conf.level = 0.95)
+```
+
+## Assumption Checks
+
+```{r ci-assumptions}
+sw_g <- shapiro.test(h)
+cat(sprintf("Sample size n = %d  (≥ 30 → CLT applies ✅)\n", n))
+cat(sprintf("Shapiro-Wilk: W = %.4f,  p = %.4f  %s\n",
+            sw_g$statistic, sw_g$p.value,
+            ifelse(sw_g$p.value > 0.05, "✅ Normal", "(CLT covers this)")))
+```
+
+## Histogram
+
+```{r ci-hist, fig.height=5}
+ggplot(df_clean, aes(x = Happiness)) +
+  geom_histogram(aes(y = after_stat(density)), bins = 22,
+                 fill = "#42A5F5", color = "white", alpha = 0.85) +
+  geom_density(color = "firebrick", linewidth = 1.1, linetype = "solid") +
+  geom_vline(xintercept = mu,    color = "darkgreen", lw = 1.8, linetype = "dashed") +
+  geom_vline(xintercept = ci_lo, color = "darkorange", lw = 1.3, linetype = "dotted") +
+  geom_vline(xintercept = ci_hi, color = "darkorange", lw = 1.3, linetype = "dotted") +
+  annotate("text", x = mu + 0.07, y = 0.42, label = sprintf("Mean = %.2f", mu),
+           color = "darkgreen", size = 3.5, hjust = 0) +
+  annotate("text", x = ci_lo - 0.07, y = 0.38, label = sprintf("%.2f", ci_lo),
+           color = "darkorange", size = 3.2, hjust = 1) +
+  annotate("text", x = ci_hi + 0.07, y = 0.38, label = sprintf("%.2f", ci_hi),
+           color = "darkorange", size = 3.2, hjust = 0) +
+  labs(
+    title    = "Distribution of Global Happiness Scores",
+    subtitle = sprintf("95%% CI for Mean: (%.4f, %.4f)", ci_lo, ci_hi),
+    x        = "Happiness Score (Life Ladder)", y = "Density"
+  ) +
+  theme_minimal(base_size = 12) +
+  theme(plot.title = element_text(face = "bold"))
+```
+
+## QQ Plot
+
+```{r ci-qq, fig.height=4.5}
+qqPlot(df_clean$Happiness,
+       main = "QQ Plot — Global Happiness Scores",
+       ylab = "Happiness Score", xlab = "Theoretical Quantiles",
+       col.lines = "firebrick", pch = 20, col = "#42A5F5")
+```
+
+------------------------------------------------------------------------
+
+# Analysis 4: Two-Sample t-Test {.tabset}
+
+**Research question:** Does mean happiness differ between Western Europe and Sub-Saharan Africa?
+
+$$H_0: \mu_{WE} = \mu_{SSA} \qquad H_1: \mu_{WE} \neq \mu_{SSA} \qquad \alpha = 0.05$$
+
+## Descriptive Statistics
+
+```{r two-sample-desc}
+we  <- df_clean %>% filter(Region == "Western Europe")
+ssa <- df_clean %>% filter(Region == "Sub-Saharan Africa")
+two_df <- bind_rows(we, ssa) %>%
+  mutate(Region = factor(Region, levels = c("Western Europe", "Sub-Saharan Africa")))
+
+bind_rows(
+  we  %>% summarise(Region = "Western Europe",    n=n(), Mean=mean(Happiness), SD=sd(Happiness), Min=min(Happiness), Max=max(Happiness)),
+  ssa %>% summarise(Region = "Sub-Saharan Africa", n=n(), Mean=mean(Happiness), SD=sd(Happiness), Min=min(Happiness), Max=max(Happiness))
+) %>%
+  kbl(digits = 4, caption = "Descriptive Statistics: Western Europe vs. Sub-Saharan Africa") %>%
+  kable_styling(bootstrap_options = c("striped","hover","condensed"), full_width = FALSE) %>%
+  row_spec(1, color = "white", background = "#1565C0") %>%
+  row_spec(2, color = "white", background = "#B71C1C")
+```
+
+## Assumption Checks
+
+```{r two-sample-assumptions}
+sw_we  <- shapiro.test(we$Happiness)
+sw_ssa <- shapiro.test(ssa$Happiness)
+ftest  <- var.test(we$Happiness, ssa$Happiness)
+lev2   <- leveneTest(Happiness ~ Region, data = two_df)
+
+tibble(
+  Test       = c("Shapiro-Wilk (Western Europe)",
+                 "Shapiro-Wilk (Sub-Saharan Africa)",
+                 "F-Test (Equal Variances)",
+                 "Levene's Test (Equal Variances)"),
+  Statistic  = c(round(sw_we$statistic, 4), round(sw_ssa$statistic, 4),
+                 round(ftest$statistic, 4), round(lev2$`F value`[1], 4)),
+  `p-value`  = c(round(sw_we$p.value, 4), round(sw_ssa$p.value, 4),
+                 round(ftest$p.value, 4), round(lev2$`Pr(>F)`[1], 4)),
+  Result     = c(
+    ifelse(sw_we$p.value  > 0.05, "✅ Normal",         "⚠️ Non-normal"),
+    ifelse(sw_ssa$p.value > 0.05, "✅ Normal",         "⚠️ Non-normal"),
+    ifelse(ftest$p.value  > 0.05, "✅ Equal variances","⚠️ Unequal variances"),
+    ifelse(lev2$`Pr(>F)`[1] > 0.05,"✅ Equal variances","⚠️ Unequal variances")
+  )
+) %>%
+  kbl(caption = "Assumption Tests for Two-Sample t-Test") %>%
+  kable_styling(bootstrap_options = c("striped","hover","condensed"), full_width = FALSE)
+
+equal_var <- ftest$p.value > 0.05
+cat(sprintf("\nUsing %s t-test (var.equal = %s)\n",
+            ifelse(equal_var, "pooled", "Welch's"), equal_var))
+```
+
+## Boxplot
+
+```{r two-sample-boxplot, fig.height=5}
+ggplot(two_df, aes(x = Region, y = Happiness, fill = Region)) +
+  geom_boxplot(outlier.shape = 21, outlier.size = 2.5, alpha = 0.85, width = 0.45) +
+  stat_summary(fun = mean, geom = "point", shape = 18, size = 4.5, color = "black") +
+  scale_fill_manual(values = c("Western Europe" = "#1565C0",
+                                "Sub-Saharan Africa" = "#C62828")) +
+  labs(
+    title    = "Happiness: Western Europe vs. Sub-Saharan Africa",
+    subtitle = "diamond = group mean",
+    x        = NULL, y = "Happiness Score (Life Ladder)"
+  ) +
+  theme_minimal(base_size = 13) +
+  theme(legend.position = "none", plot.title = element_text(face = "bold"))
+```
+
+## t-Test Results
+
+```{r two-sample-test}
+ttest_res <- t.test(
+  we$Happiness, ssa$Happiness,
+  var.equal      = equal_var,
+  conf.level     = 0.95,
+  alternative    = "two.sided"
+)
+ttest_res
+```
+
+```{r two-sample-summary}
+tibble(
+  Item      = c("Mean (Western Europe)", "Mean (Sub-Saharan Africa)",
+                "Difference (WE − SSA)", "t statistic", "Degrees of Freedom",
+                "p-value", "CI Lower (95%)", "CI Upper (95%)", "Decision"),
+  Value     = c(
+    round(mean(we$Happiness), 4),
+    round(mean(ssa$Happiness), 4),
+    round(mean(we$Happiness) - mean(ssa$Happiness), 4),
+    round(ttest_res$statistic, 4),
+    round(ttest_res$parameter, 2),
+    formatC(ttest_res$p.value, format = "e", digits = 3),
+    round(ttest_res$conf.int[1], 4),
+    round(ttest_res$conf.int[2], 4),
+    ifelse(ttest_res$p.value < 0.05,
+           "✅ Reject H₀ — significant difference",
+           "❌ Fail to reject H₀")
+  )
+) %>%
+  kbl(caption = "Two-Sample t-Test Summary") %>%
+  kable_styling(bootstrap_options = c("striped","hover","condensed"), full_width = FALSE) %>%
+  row_spec(9, bold = TRUE, color = "white", background = "#2E7D32")
+```
+
+------------------------------------------------------------------------
+
+# Optional: Multiple Linear Regression {.tabset}
+
+Extending the SLR model with all six predictors to identify additional drivers of happiness.
+
+## Model Summary
+
+```{r mlr-model}
+mlr_df <- df_clean %>%
+  select(Happiness, LogGDP, SocialSupp, LifeExp, Freedom, Generosity, Corruption) %>%
+  drop_na()
+
+mlr_model <- lm(Happiness ~ LogGDP + SocialSupp + LifeExp +
+                  Freedom + Generosity + Corruption, data = mlr_df)
+summary(mlr_model)
+```
+
+## Coefficients Table
+
+```{r mlr-coefs}
+mlr_sum <- summary(mlr_model)
+as.data.frame(mlr_sum$coefficients) %>%
+  rownames_to_column("Term") %>%
+  rename(`Std. Error` = `Std. Error`, `t value` = `t value`, `p value` = `Pr(>|t|)`) %>%
+  mutate(Significant = ifelse(`p value` < 0.05, "✅", "")) %>%
+  kbl(digits = 4, caption = sprintf("MLR Coefficients  (R² = %.4f, Adj. R² = %.4f)",
+                                     mlr_sum$r.squared, mlr_sum$adj.r.squared)) %>%
+  kable_styling(bootstrap_options = c("striped","hover","condensed"), full_width = FALSE)
+```
+
+## VIF (Multicollinearity)
+
+```{r mlr-vif}
+vif_vals <- vif(mlr_model)
+tibble(
+  Predictor = names(vif_vals),
+  VIF       = round(vif_vals, 4),
+  Flag      = case_when(
+    vif_vals >= 10 ~ "🔴 Severe",
+    vif_vals >= 5  ~ "🟡 Moderate",
+    TRUE           ~ "✅ OK"
+  )
+) %>%
+  kbl(caption = "Variance Inflation Factors (VIF < 5 = acceptable)") %>%
+  kable_styling(bootstrap_options = c("striped","hover","condensed"), full_width = FALSE)
+```
+
+## Diagnostic Plots
+
+```{r mlr-diag, fig.height=7}
+par(mfrow = c(2, 2))
+plot(mlr_model)
+par(mfrow = c(1, 1))
+```
+
+------------------------------------------------------------------------
+
+# Session Info
+
+```{r session-info}
+sessionInfo()
+```

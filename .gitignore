@@ -1,0 +1,17 @@
+# R session / workspace
+.RData
+.Rhistory
+.Rproj.user/
+
+# OS
+.DS_Store
+
+# Knitr / LaTeX build artifacts
+*.log
+*.aux
+*.out
+*.toc
+*.tex
+*.fls
+*.fdb_latexmk
+*.synctex.gz
